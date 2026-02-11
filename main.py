@@ -1,132 +1,104 @@
 import streamlit as st
-import pandas as pd
-from datetime import datetime
-import matplotlib.pyplot as plt
-import io
+import google.generativeai as genai
+import os
 
-st.set_page_config(page_title="Υπολογιστής ΦΠΑ", page_icon="📊")
+# 1. ΡΥΘΜΙΣΕΙΣ ΣΕΛΙΔΑΣ (UI)
+st.set_page_config(page_title="AI Email Pro", page_icon="🚀", layout="wide")
 
-# --- ΜΝΗΜΗ ---
-if 'history' not in st.session_state:
+# 2. ΣΥΝΔΕΣΗ ME TO AI
+try:
+    api_key = os.environ["GOOGLE_API_KEY"]
+    genai.configure(api_key=api_key)
+except KeyError:
+    st.error("⚠️ Λείπει το GOOGLE_API_KEY!")
+    st.stop()
+
+# 3. ΜΝΗΜΗ (SESSION STATE)
+if "history" not in st.session_state:
     st.session_state.history = []
 
-st.title("📊 Υπολογιστής ΦΠΑ Pro")
-st.markdown("---")
+# --- SIDEBAR (Είσοδος) ---
+with st.sidebar:
+    st.header("⚙️ Ρυθμίσεις")
+    model_choice = st.selectbox("Μοντέλο:", ["Gemini 2.5 Flash", "Gemini 2.0 Flash"])
 
-# --- SIDEBAR ---
-st.sidebar.header("⚙️ Ρυθμίσεις")
-litourgia = st.sidebar.radio("Τι υπολογισμό να κάνω;", 
-                             ["Πρόσθεση ΦΠΑ", "Αποφορολόγηση"])
-fpa = st.sidebar.number_input("Ποσοστό ΦΠΑ (%):", value=24.0)
-timi = st.sidebar.number_input("Ποσό (€):", min_value=0.0)
-
-# --- ΥΠΟΛΟΓΙΣΜΟΣ ---
-if st.sidebar.button("Υπολογισμός"):
-    if litourgia == "Πρόσθεση ΦΠΑ":
-        teliki = timi * (1 + (fpa / 100))
-        raw_val = teliki
-        res_text = f"{teliki:.2f} €"
-        op_desc = f"{timi}€ + {fpa}% ΦΠΑ"
-        category = "Πρόσθεση ΦΠΑ"
-
-        st.info(f"Αρχικό Ποσό: {timi} €")
-        st.success(f"📌 Τελική Τιμή: {res_text}")
-    else:
-        arxiki = timi / (1 + (fpa / 100))
-        raw_val = arxiki
-        res_text = f"{arxiki:.2f} €"
-        op_desc = f"{timi}€ αποφορολόγηση ({fpa}%)"
-        category = "Αποφορολόγηση"
-
-        st.info(f"Τελικό Ποσό: {timi} €")
-        st.success(f"📌 Αρχική Τιμή (καθαρή): {res_text}")
-
-    now = datetime.now()
-    new_entry = {
-        "Ημερομηνία": now.strftime("%d/%m/%Y"),
-        "Ώρα": now.strftime("%H:%M:%S"),
-        "Πράξη": op_desc,
-        "Αποτέλεσμα": res_text,
-        "Κατηγορία": category,
-        "Ποσό": raw_val
+    # Αντιστοίχιση μοντέλων
+    model_map = {
+        "Gemini 2.5 Flash": "models/gemini-2.5-flash", 
+        "Gemini 2.0 Flash": "models/gemini-2.0-flash"
     }
-    st.session_state.history.insert(0, new_entry)
 
-# --- ΑΝΑΛΥΣΗ & EXPORT ---
-st.markdown("---")
-st.subheader("📈 Ανάλυση & Εξαγωγή")
+    tone = st.select_slider("Ύφος:", ["Φιλικό", "Χαλαρό", "Επαγγελματικό", "Επίσημο"], value="Επαγγελματικό")
+    language = st.radio("Γλώσσα:", ["Ελληνικά", "English"], horizontal=True)
+    length = st.radio("Μήκος:", ["Σύντομο", "Κανονικό", "Αναλυτικό"], index=1)
 
-if len(st.session_state.history) > 0:
-    df = pd.DataFrame(st.session_state.history)
+    if st.button("🗑️ Καθαρισμός Ιστορικού"):
+        st.session_state.history = []
+        st.rerun()
 
-    # 1. Φίλτρα
-    col1, col2 = st.columns(2)
-    with col1:
-        filtro = st.selectbox("Φίλτρο Δεδομένων:", ["Όλα", "Πρόσθεση ΦΠΑ", "Αποφορολόγηση"])
+# --- ΚΥΡΙΩΣ ΜΕΡΟΣ ---
+st.title("🚀 AI Email Architect")
+st.markdown("Δημιούργησε, επεξεργάσου και κατέβασε επαγγελματικά emails.")
 
-    if filtro == "Όλα":
-        df_filtered = df
-    else:
-        df_filtered = df[df['Κατηγορία'] == filtro]
+# Χωρίζουμε την οθόνη σε 2 στήλες (Input και Output)
+col1, col2 = st.columns([1, 1])
 
-    # --- ΔΗΜΙΟΥΡΓΙΑ ΓΡΑΦΗΜΑΤΟΣ ---
-    if not df_filtered.empty:
-        # Δημιουργία Figure Object
-        fig, ax = plt.subplots(figsize=(8, 4))
+with col1:
+    st.subheader("📝 Τα Δεδομένα σου")
+    recipient = st.text_input("Παραλήπτης:", placeholder="π.χ. Διευθυντής Προσωπικού")
+    topic = st.text_area("Θέμα / Σημεία κλειδιά:", height=150, placeholder="π.χ. Ζητάω άδεια για Παρασκευή...")
 
-        colors = ['#4CAF50' if x == "Πρόσθεση ΦΠΑ" else '#FF5722' for x in df_filtered['Κατηγορία']]
-        ax.bar(df_filtered['Ώρα'], df_filtered['Ποσό'], color=colors)
+    generate_btn = st.button("✨ Δημιουργία Email", type="primary", use_container_width=True)
 
-        ax.set_ylabel('Ποσό (€)')
-        ax.set_title(f'Ιστορικό: {filtro}')
-        plt.xticks(rotation=45)
-        plt.tight_layout() # Αυτό βοηθάει να μην κόβονται τα γράμματα
+with col2:
+    st.subheader("📧 Το Αποτέλεσμα")
 
-        # Εμφάνιση στην οθόνη
-        st.pyplot(fig)
+    if generate_btn and topic and recipient:
+        with st.spinner("Γράφω..."):
+            # PROMPT ENGINEERING (Η Διόρθωση)
+            prompt = f"""
+            Είσαι επαγγελματίας γραμματέας. Γράψε ένα email.
 
-        # --- ΕΠΙΛΟΓΕΣ ΛΗΨΗΣ (ΔΙΟΡΘΩΜΕΝΟ) ---
-        col_img1, col_img2 = st.columns([1, 2])
-        with col_img1:
-            format_type = st.radio("Μορφή:", ["PNG", "PDF"])
+            ΛΕΠΤΟΜΕΡΕΙΕΣ:
+            - Προς: {recipient}
+            - Θέμα: {topic}
+            - Ύφος: {tone}
+            - Γλώσσα: {language}
+            - Μήκος: {length} (Αν είναι 'Αναλυτικό', γράψε τουλάχιστον 3 παραγράφους).
 
-        with col_img2:
-            # Αποθήκευση στη μνήμη
-            img_buffer = io.BytesIO()
+            ΟΔΗΓΙΕΣ:
+            1. Μην βάλεις placeholders.
+            2. Ξεκίνα με προσφώνηση και κλείσε με υπογραφή.
+            3. Προσάρμοσε το λεξιλόγιο στο ύφος.
+            """
 
-            # Η ΔΙΟΡΘΩΣΗ: Χρησιμοποιούμε το 'fig.savefig' αντί για 'plt.savefig'
-            fig.savefig(img_buffer, format=format_type.lower(), bbox_inches='tight')
-            img_buffer.seek(0)
+            try:
+                # Κλήση στο AI
+                model = genai.GenerativeModel(model_map[model_choice])
+                response = model.generate_content(prompt)
+                email_text = response.text
 
-            st.write("") 
-            st.write("") 
-            st.download_button(
-                label=f"📥 Λήψη ({format_type})",
-                data=img_buffer,
-                file_name=f"grafima.{format_type.lower()}",
-                mime=f"image/{format_type.lower()}" if format_type == "PNG" else "application/pdf"
-            )
-    else:
-        st.warning("Δεν υπάρχουν δεδομένα για εμφάνιση.")
+                # Εμφάνιση
+                st.text_area("Προεπισκόπηση:", value=email_text, height=300)
 
-    # --- ΠΙΝΑΚΑΣ & ΛΗΨΗ CSV ---
-    st.markdown("### 📋 Δεδομένα")
-    csv = df_filtered.to_csv(index=False).encode('utf-8')
+                # Αποθήκευση στη μνήμη
+                st.session_state.history.insert(0, {"to": recipient, "topic": topic, "body": email_text})
 
-    col_table1, col_table2 = st.columns([3, 1])
-    with col_table1:
-        with st.expander("Προβολή Πίνακα", expanded=True):
-            st.dataframe(df_filtered[["Ημερομηνία", "Ώρα", "Πράξη", "Αποτέλεσμα"]], 
-                         use_container_width=True)
+                # DOWNLOAD BUTTON
+                st.download_button(
+                    label="💾 Κατέβασε το (.txt)",
+                    data=email_text,
+                    file_name="email_draft.txt",
+                    mime="text/plain"
+                )
 
-    with col_table2:
-        st.write("") 
-        st.download_button(
-            label="📥 Λήψη CSV",
-            data=csv,
-            file_name="istoriko.csv",
-            mime="text/csv",
-        )
+            except Exception as e:
+                st.error(f"Σφάλμα: {e}")
 
-else:
-    st.write("Κάνε υπολογισμούς για να ενεργοποιηθούν τα εργαλεία.") 
+# --- ΙΣΤΟΡΙΚΟ (Κάτω από τις στήλες) ---
+st.divider()
+if st.session_state.history:
+    st.caption("📜 Πρόσφατο Ιστορικό")
+    for email in st.session_state.history:
+        with st.expander(f"Προς: {email['to']} | Θέμα: {email['topic'][:30]}..."):
+            st.text(email['body']) 
